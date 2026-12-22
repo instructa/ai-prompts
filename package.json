@@ -8,9 +8,6 @@
     "test:structure": "node scripts/validate-structure.js",
     "build-index": "node scripts/build-index.js"
   },
-  "dependencies": {
-    "zod": "3.24.2"
-  },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",

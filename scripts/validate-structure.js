@@ -1,6 +1,5 @@
 const fs = require("fs").promises;
 const path = require("path");
-const z = require("zod").z;
 
 const PROMPTS_DIR = path.join(__dirname, "..", "prompts");
 
@@ -73,61 +72,71 @@ async function validateDirectory(dirPath) {
   }
 }
 
-// Modify the validateMetadata function to check for duplicate slugs
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isText(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isTextList(value) {
+  return Array.isArray(value) && value.every(isText);
+}
+
+function isTextOrTextList(value) {
+  return isText(value) || isTextList(value);
+}
+
+function isUrl(value) {
+  return typeof value === "string" && URL.canParse(value.trim());
+}
+
+// Optional fields may be absent, but not null
+function optional(check) {
+  return (value) => value === undefined || check(value);
+}
+
+const ENTRY_FIELDS = {
+  name: isText,
+  description: isText,
+  type: (value) => TYPES.includes(value),
+  slug: isText,
+  files: (value) =>
+    Array.isArray(value) && value.every((file) => typeof file === "string"),
+  published: (value) => typeof value === "boolean",
+  author: isObject,
+  "author.name": isText,
+  "author.url": optional(isUrl),
+  "author.avatar": optional(isUrl),
+  development_process: optional(isTextList),
+  dev_categories: optional(isTextList),
+  tags: optional(isTextList),
+  tech_stack: isObject,
+  "tech_stack.framework": isText,
+  "tech_stack.service": optional(isTextOrTextList),
+  "tech_stack.library": optional(isTextOrTextList),
+  model: optional(isTextList),
+  ai_editor: optional(isTextList),
+  version: optional(isText),
+};
+
 function validateMetadata(metadata) {
-  z.array(
-    z
-      .object({
-        name: z.string().trim().min(1),
-        description: z.string().trim().min(1),
-        type: z.enum(TYPES),
-        slug: z.string().trim().min(1),
-        files: z.array(z.string()),
-        published: z.boolean(),
-        author: z
-          .object({
-            name: z.string().trim().min(1),
-            url: z.string().trim().url(),
-            avatar: z.string().trim().url(),
-          })
-          .partial({
-            url: true,
-            avatar: true,
-          })
-          .passthrough(),
-        development_process: z.array(z.string().trim().min(1)),
-        dev_categories: z.array(z.string().trim().min(1)),
-        tags: z.array(z.string().trim().min(1)),
-        tech_stack: z
-          .object({
-            framework: z.string().trim().min(1),
-            service: z.union([
-              z.string().trim().min(1),
-              z.array(z.string().trim().min(1)),
-            ]),
-            library: z.union([
-              z.string().trim().min(1),
-              z.array(z.string().trim().min(1)),
-            ]),
-          })
-          .partial({
-            service: true,
-            library: true,
-          }),
-        model: z.array(z.string().trim().min(1)),
-        ai_editor: z.array(z.string().trim().min(1)),
-        version: z.string().trim().min(1),
-      })
-      .partial({
-        ai_editor: true,
-        development_process: true,
-        dev_categories: true,
-        tags: true,
-        model: true,
-        version: true,
-      })
-      .passthrough()
-  ).parse(metadata);
+  if (!Array.isArray(metadata)) {
+    throw new Error("Expected an array of prompts");
+  }
+
+  metadata.forEach((entry, index) => {
+    if (!isObject(entry)) {
+      throw new Error(`Entry ${index} must be an object`);
+    }
+    for (const [field, check] of Object.entries(ENTRY_FIELDS)) {
+      const value = field.split(".").reduce((obj, key) => obj?.[key], entry);
+      if (!check(value)) {
+        throw new Error(`Entry ${index}: missing or invalid "${field}"`);
+      }
+    }
+  });
 
   // Check for duplicate slugs
   for (let i = 0; i < metadata.length; i++) {
